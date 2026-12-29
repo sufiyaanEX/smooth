@@ -148,6 +148,7 @@ const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
+#[allow(dead_code)]
 const LOOK: u64 = 6 * 60 * 60_000;
 
 const CONFIG: &str = "config.toml";
@@ -1067,12 +1068,7 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates {
-                    if !self.st.update.busy() {
-                        crate::update::look(&self.link);
-                    }
-                    self.after(Tick::Update, LOOK);
-                }
+                // Disabled in this Lock In fork so official releases never overwrite it.
             }
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
@@ -3139,8 +3135,7 @@ impl App {
             crate::install::refresh();
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
-        // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+        // Update checks are disabled in this fork so official releases never overwrite it.
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
@@ -3159,15 +3154,9 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
-            self.st.update.stage = Stage::Looking;
-            self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
-        }
-        if self.st.cfg.general.updates {
-            // The only start there is when this was switched on after the program had started.
-            self.later(Tick::Update, LOOK);
-        }
+        // Update checks are disabled in this Lock In fork.
+        self.st.update.stage = Stage::Rest;
+        self.dirty |= topic::UPDATE;
     }
     fn newest(&mut self, a: Answer) {
         let u = &mut self.st.update;

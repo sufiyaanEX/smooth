@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 
 /// What came of looking for a new version.
+#[allow(dead_code)]
 pub enum Answer {
     Newest(Release),
     /// There is no release, or none this program could use.
@@ -48,11 +49,13 @@ pub fn clean_beside(exe: &Path) {
 
 /// GitHub shows a private repository only to those who have signed in, and `gh` has, if it is there.
 /// Smooth itself never sees a password or a token.
+#[allow(dead_code)]
 fn gh(args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new(smooth_platform::util::on_path("gh.exe")?).arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
     out.status.success().then_some(out.stdout)
 }
 
+#[allow(dead_code)]
 pub fn look(link: &Link) {
     let link = link.clone();
     thread("update", move || {
@@ -69,6 +72,7 @@ pub fn look(link: &Link) {
 }
 
 /// Fetch it and put it in place. When that has worked, this program only has to end.
+#[allow(dead_code)]
 pub fn fetch(link: &Link, r: Release, trial: bool) {
     let link = link.clone();
     thread("update", move || {
@@ -76,6 +80,7 @@ pub fn fetch(link: &Link, r: Release, trial: bool) {
         link.send(Msg::Updated(done));
     });
 }
+#[allow(dead_code)]
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     let mut told = 0;
     let part = |n: usize| {

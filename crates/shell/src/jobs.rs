@@ -101,10 +101,13 @@ pub enum Msg {
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    #[allow(dead_code)]
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
+    #[allow(dead_code)]
     Fetched(f32),
     /// It is in place, or what went wrong.
+    #[allow(dead_code)]
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),

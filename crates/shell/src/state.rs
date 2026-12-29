@@ -16,6 +16,7 @@ use smooth_core::release::{Release, Version};
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
+use smooth_core::study::{Category, RangeKind, StudyState};
 use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
@@ -109,6 +110,7 @@ pub enum Menu {
     /// The question before a page of the settings starts over, or with About all of them.
     Reset(Page),
     Stash(u64),
+    StudyTask(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// The virtual desktops.
@@ -128,6 +130,7 @@ pub enum Page {
     /// Their icons on the bar, their windows and the switching between them.
     Apps,
     Home,
+    LockIn,
     Quick,
     Search,
     Alerts,
@@ -138,8 +141,23 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Look,
+        Page::Bar,
+        Page::Islands,
+        Page::Apps,
+        Page::Home,
+        Page::LockIn,
+        Page::Quick,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Ai,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,6 +165,7 @@ pub enum Tab {
     #[default]
     Stash,
     Todo,
+    LockIn,
     Notes,
     /// The words of the song.
     Lyrics,
@@ -157,6 +176,9 @@ pub enum Field {
     Search,
     FolderName,
     Todo,
+    StudyTitle,
+    StudyRangeLabel,
+    StudyRangeDates,
     Agenda,
     Timer,
     WifiPassword,
@@ -304,6 +326,27 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    StudyDone(u64),
+    StudyLight,
+    StudyLightDone,
+    StudyToggleAdd,
+    StudyEdit(Option<u64>),
+    StudyAddMin(i16),
+    StudyAddCat(Category),
+    StudyAddDate(i64),
+    StudySaveTask,
+    StudyMove(u64, Date),
+    StudyDelete(u64),
+    StudyAutoHours,
+    StudySetHours {
+        weekday: Option<u16>,
+        saturday: Option<u16>,
+        sunday: Option<u16>,
+    },
+    StudyAddRange(RangeKind),
+    StudyRemoveRange(bool, usize),
+    StudyShiftRange(bool, usize, i64),
+    StudyExport,
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -691,6 +734,12 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    pub study: StudyState,
+    pub study_add: bool,
+    pub study_edit: Option<u64>,
+    pub study_minutes: u16,
+    pub study_cat: Category,
+    pub study_date: Date,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub habits: Habits,
@@ -884,6 +933,12 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            study: StudyState::default(),
+            study_add: false,
+            study_edit: None,
+            study_minutes: 45,
+            study_cat: Category::PythonAndProblems,
+            study_date: Date::of(now),
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),
@@ -1331,7 +1386,8 @@ impl State {
     /// How many that are, for the dots under a day. More than `most` are not counted.
     pub fn count(&self, day: Date, most: usize) -> usize {
         let (events, own) = self.planned(day);
-        events.map(drop).chain(own.map(drop)).take(most).count()
+        let study_count = usize::from(self.study.settings.exam_on(day).is_some()) + usize::from(self.study.settings.holiday_on(day).is_some()) + self.study.moved_tasks_on(day).len();
+        (events.count() + own.count() + study_count).min(most)
     }
     /// Events of one day, own ones included, in order.
     pub fn agenda(&self, day: Date) -> Vec<Entry> {
@@ -1339,6 +1395,19 @@ impl State {
         let (events, own) = self.planned(day);
         let mut v: Vec<_> = events.map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None, e.link.clone())).collect();
         v.extend(own.map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i), None)));
+        if let Some((r, kind)) = self.study.settings.exam_on(day) {
+            let sub = match kind {
+                smooth_core::study::ExamKind::Mst => "MST · 30m re-solve",
+                smooth_core::study::ExamKind::EndSem => "End-sem · 20m re-solve",
+            };
+            v.push((a, b, r.label.clone(), sub.into(), None, None));
+        }
+        if let Some(h) = self.study.settings.holiday_on(day) {
+            v.push((a, b, h.label.clone(), "Holiday".into(), None, None));
+        }
+        for t in self.study.moved_tasks_on(day) {
+            v.push((a, b, format!("Moved: {}", t.title), format!("{}/{}", t.first_scheduled.d, t.first_scheduled.m), None, None));
+        }
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }

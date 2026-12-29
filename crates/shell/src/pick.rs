@@ -22,7 +22,8 @@ fn ask(kind: &GUID, name: &str, pattern: PCWSTR, suggest: PCWSTR) -> Option<Stri
         d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: pattern }]).ok()?;
         if !suggest.is_null() {
             d.SetFileName(suggest).ok()?;
-            d.SetDefaultExtension(w!("toml")).ok()?;
+            let ext = if pattern == w!("*.json") { w!("json") } else { w!("toml") };
+            d.SetDefaultExtension(ext).ok()?;
         }
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
@@ -38,6 +39,9 @@ pub fn program() -> Option<String> {
 pub fn settings(save: bool) -> Option<String> {
     let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
     ask(kind, tr("Settings"), w!("*.toml"), suggest)
+}
+pub fn study_export() -> Option<String> {
+    ask(&FileSaveDialog, "Lock In", w!("*.json"), w!("lock-in-backup.json"))
 }
 
 /// Where the pointer is while a colour is being picked: x above, y below.

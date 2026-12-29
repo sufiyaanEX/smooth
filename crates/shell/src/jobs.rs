@@ -122,6 +122,7 @@ pub enum Msg {
     ChosenTool(Tool, String),
     /// The settings are in the file the user chose, or what went wrong.
     Kept(Result<(), String>),
+    StudyExported(Result<(), String>),
     /// Settings from such a file; `None` if there are none in it.
     Loaded(Option<Box<Config>>),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -721,6 +722,14 @@ pub fn keep_settings(link: &Link, cfg: Config) {
     thread("settings", move || {
         if let Some(p) = crate::pick::settings(true) {
             link.send(Msg::Kept(cfg.save(Path::new(&p)).map_err(|e| e.to_string())));
+        }
+    });
+}
+pub fn export_study(link: &Link, study: smooth_core::study::StudyState) {
+    let link = link.clone();
+    thread("study", move || {
+        if let Some(p) = crate::pick::study_export() {
+            link.send(Msg::StudyExported(study.export_json(Path::new(&p)).map_err(|e| e.to_string())));
         }
     });
 }

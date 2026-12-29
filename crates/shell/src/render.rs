@@ -202,6 +202,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
+        "lock-in" => {
+            st.study.generate();
+            st.now = Date::new(2027, 2, 10).at(9 * 60);
+            st.day = st.today();
+            st.study.replan(st.today());
+            st.tab = Tab::LockIn;
+            What::Home
+        }
         "notes" | "notes-many" | "notes-open" => {
             st.tab = Tab::Notes;
             if name != "notes" {

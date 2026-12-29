@@ -102,7 +102,7 @@ choice!(
 choice!(
     /// What the pill shows while nothing is going on. `Weather` is the date until there is a forecast. `Nothing`: the pill is not on
     /// the bar until there is something to say.
-    AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
+    AtRest { Greeting, Date, Weather, Words, Dot, Nothing, Study }
 );
 choice!(
     /// How the virtual desktops look on their island.
@@ -890,6 +890,7 @@ pub struct Home {
     pub timer: bool,
     pub stash: bool,
     pub todo: bool,
+    pub lock_in: bool,
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
@@ -1144,6 +1145,7 @@ impl Default for Home {
             timer: true,
             stash: true,
             todo: true,
+            lock_in: true,
             notifications: true,
             calendar: true,
             focus_minutes: 25,

@@ -157,12 +157,14 @@ const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
+const STUDY_DIR: &str = "study";
 
 /// What must be written to disk.
 #[derive(Default)]
 pub struct Unsaved {
     pub config: bool,
     pub todos: bool,
+    pub study: bool,
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
@@ -413,6 +415,10 @@ impl App {
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file(TODOS));
+        st.study = smooth_core::study::StudyState::load(&file(STUDY_DIR));
+        st.study.replan(st.today());
+        let _ = smooth_core::study::StudyState::save(&file(STUDY_DIR), &st.study);
+        st.study_date = st.today();
         st.own = store::load(&file(OWN));
         st.stash = store::load(&file(STASH));
         st.stash.most = Some(st.cfg.feeds.remember);
@@ -850,6 +856,9 @@ impl App {
                 self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 if self.st.now.div_euclid(86_400) != was_day {
+                    let today = self.st.today();
+                    self.st.study.replan(today);
+                    self.study_changed();
                     self.dirty |= topic::GITHUB;
                     if !self.st.cfg.feeds.github.is_empty() {
                         self.later(Tick::Github, 0);
@@ -1838,6 +1847,8 @@ impl App {
             Msg::ChosenTool(t, path) => self.set(move |c| *c.tools.slot(t) = path.clone()),
             Msg::Kept(Ok(())) => self.say(tr("The settings are saved"), ""),
             Msg::Kept(Err(e)) => self.say(tr("That did not work"), &e),
+            Msg::StudyExported(Ok(())) => self.say(tr("Study backup exported"), ""),
+            Msg::StudyExported(Err(e)) => self.say(tr("That did not work"), &e),
             Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Smooth")),
             Msg::Loaded(Some(new)) => {
                 // Which programs start is not for a file to say that may come from somebody else.
@@ -3412,6 +3423,9 @@ impl App {
         if u.todos {
             ok &= to.save(file(TODOS), &st.todos).is_ok();
         }
+        if u.study {
+            ok &= to.save(file(STUDY_DIR).join("state.json"), &st.study).is_ok();
+        }
         if u.own {
             ok &= to.save(file(OWN), &st.own).is_ok();
         }
@@ -3436,6 +3450,7 @@ impl App {
         match path.file_name().and_then(|n| n.to_str()) {
             Some(CONFIG) => u.config = true,
             Some(TODOS) => u.todos = true,
+            Some("state.json") if path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some(STUDY_DIR) => u.study = true,
             Some(OWN) => u.own = true,
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,

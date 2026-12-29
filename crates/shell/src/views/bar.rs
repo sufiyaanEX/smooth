@@ -958,7 +958,24 @@ fn resting(st: &State) -> String {
     match st.cfg.pill.at_rest {
         AtRest::Date | AtRest::Weather => smooth_core::i18n::capital(&smooth_core::i18n::long_date(Date::of(st.now))),
         AtRest::Words if !st.cfg.pill.words.trim().is_empty() => st.cfg.pill.words.trim().into(),
+        AtRest::Study => study_pill(st),
         _ => greeting(st),
+    }
+}
+fn study_pill(st: &State) -> String {
+    let today = st.today();
+    if let Some(l) = &st.study.light {
+        if l.day == today && !l.done {
+            return format!("{}: {} (30m)", tr("Light day"), l.title);
+        }
+    }
+    if let Some((t, _)) = st.study.next_task(today) {
+        return format!("{} ({}m)", t.title, t.minutes);
+    }
+    if today < smooth_core::study::PLAN_START {
+        tr("Starts 1 Jan").into()
+    } else {
+        tr("All done for today").into()
     }
 }
 /// The colour of the album cover, if that is wanted and there is one.

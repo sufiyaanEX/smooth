@@ -21,7 +21,7 @@ const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.lock_in, Tab::LockIn), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 fn has_lyrics(st: &State) -> bool {
     st.cfg.pill.lyrics && st.music().is_some()
@@ -97,7 +97,16 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
 /// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
 /// another one is chosen. What was copied is always a lot, and has a window of its own.
 fn needs(st: &State) -> f32 {
-    tabs(st).into_iter().map(|t| if t == Tab::Stash { 0.0 } else { rows(st, t) as f32 * row_height(t) + if t == Tab::Todo { 42.0 } else { 34.0 } }).fold(0.0, f32::max)
+    tabs(st)
+        .into_iter()
+        .map(|t| match t {
+            Tab::Stash => 0.0,
+            Tab::LockIn if rows(st, t) == 0 && !st.study_add => 0.0,
+            Tab::LockIn => rows(st, t) as f32 * row_height(t) + 90.0 + if st.study_add { 60.0 } else { 0.0 },
+            Tab::Todo => rows(st, t) as f32 * row_height(t) + 42.0,
+            _ => rows(st, t) as f32 * row_height(t) + 34.0,
+        })
+        .fold(0.0, f32::max)
 }
 /// Whether the whole month leaves no room for the lists.
 pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
@@ -167,6 +176,7 @@ pub fn draw(ui: &mut Ui) {
                     let (name, n) = match t {
                         Tab::Stash => (tr("Stash"), 0),
                         Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                        Tab::LockIn => (tr("Lock In"), lock_in_remaining(st)),
                         Tab::Notes => (tr("Notifications"), st.unread()),
                         Tab::Lyrics => (tr("Lyrics"), 0),
                     };
@@ -182,6 +192,21 @@ pub fn draw(ui: &mut Ui) {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
+        if on == Tab::LockIn {
+            draw_study_header(ui, list.cut_top(48.0));
+            list.cut_top(4.0);
+            if st.study_add {
+                draw_study_form(ui, list.cut_bottom(92.0));
+            } else {
+                let mut bar = list.cut_bottom(30.0);
+                let add_w = ui.p.measure(tr("Add study task"), 13.0, 600) + 52.0;
+                ui.button(bar.cut_left(add_w), Some(g::ADD), tr("Add study task"), Kind::Quiet, Act::StudyToggleAdd);
+                if let Some((r, _)) = st.study.settings.exam_on(st.today()) {
+                    ui.right(&format!("{} · {}", tr("Exam mode"), r.label), bar, 11.5, 600, c.accent);
+                }
+            }
+            list.cut_bottom(6.0);
+        }
         let rows = rows(st, on);
         if on == Tab::Notes && rows > 0 {
             ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
@@ -191,6 +216,8 @@ pub fn draw(ui: &mut Ui) {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+                Tab::LockIn if st.today() < smooth_core::study::PLAN_START => ui.empty(list, g::TODO, tr("Starts 1 Jan"), tr("Your daily study plan begins on 1 January")),
+                Tab::LockIn => ui.empty(list, g::TODO, tr("All done for today"), tr("Rest up or add a custom study task")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
@@ -439,10 +466,102 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
 }
 
+fn lock_in_remaining(st: &State) -> usize {
+    let today = st.today();
+    if let Some(l) = &st.study.light {
+        if l.day == today {
+            let custom_left = st.study.tasks_on(today).iter().filter(|t| t.kind == smooth_core::study::TaskKind::Custom && !t.done).count();
+            return usize::from(!l.done) + custom_left;
+        }
+    }
+    st.study.tasks_on(today).iter().filter(|t| !t.done).count()
+}
+
+fn draw_study_header(ui: &mut Ui, mut r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let p = st.study.progress(today);
+    let streak = st.study.completed_last_7_days(today);
+    let mut top = r.cut_top(28.0);
+    let light_active = st.study.light.as_ref().is_some_and(|l| l.day == today);
+    let light_w = ui.p.measure(tr("Light day"), 12.5, 600) + 28.0;
+    let light_btn = top.cut_right(light_w).center(light_w, 24.0);
+    if !light_active {
+        ui.button(light_btn, None, tr("Light day"), Kind::Quiet, Act::StudyLight);
+    } else {
+        ui.chosen(light_btn, 12.0, 0.22);
+        ui.center(tr("Light day"), light_btn, 11.5, 600, c.accent);
+    }
+    top.cut_right(8.0);
+    let streak_txt = format!("{streak}/7 d");
+    let sw = ui.p.measure(&streak_txt, 11.5, 600) + 8.0;
+    ui.right(&streak_txt, top.cut_right(sw), 11.5, 600, c.dim);
+    let pct = (p.bar * 100.0).round() as u32;
+    let done_h = p.completed_minutes as f32 / 60.0;
+    let total_h = p.total_minutes as f32 / 60.0;
+    let risk = st.study.at_risk_tasks().len();
+    let mut summary = format!("{pct}% · {done_h:.1}/{total_h:.0} h");
+    if risk > 0 {
+        summary = format!("{summary} · {risk} at risk");
+    }
+    ui.text(&summary, top, 12.0, 600, if risk > 0 { c.warn } else { c.text });
+
+    let track = r.inset(0.0, 6.0);
+    let bar = rect(track.x, track.cy() - 3.0, track.w, 6.0);
+    ui.p.fill(bar, 3.0, c.track);
+    let fill_w = (bar.w * p.bar).clamp(0.0, bar.w);
+    if fill_w > 0.5 {
+        ui.p.fill(rect(bar.x, bar.y, fill_w, bar.h), 3.0, c.accent);
+    }
+    let mark_x = (bar.x + bar.w * p.marker).clamp(bar.x, bar.right() - 2.0);
+    ui.p.fill(rect(mark_x, bar.y - 2.5, 2.0, bar.h + 5.0), 1.0, c.text);
+}
+
+fn draw_study_form(ui: &mut Ui, mut r: Rect) {
+    let st = ui.st;
+    ui.field(r.cut_top(32.0), Field::StudyTitle, tr("Task title"), Some(g::EDIT), 12.5);
+    r.cut_top(4.0);
+    let mut mid = r.cut_top(26.0);
+    ui.icon_button(mid.cut_left(24.0), g::LEFT, tr("Shift earlier"), Act::StudyAddMin(-15));
+    let min_txt = format!("{}m", st.study_minutes);
+    let mw = ui.p.measure(&min_txt, 11.5, 600) + 10.0;
+    ui.center(&min_txt, mid.cut_left(mw), 11.5, 600, ui.c.text);
+    ui.icon_button(mid.cut_left(24.0), g::RIGHT, tr("Shift later"), Act::StudyAddMin(15));
+    mid.cut_left(8.0);
+    ui.icon_button(mid.cut_left(24.0), g::LEFT, tr("Earlier"), Act::StudyAddDate(-1));
+    let d_txt = st.study_date.key();
+    let dw = ui.p.measure(&d_txt, 11.5, 600) + 10.0;
+    ui.center(&d_txt, mid.cut_left(dw), 11.5, 600, ui.c.dim);
+    ui.icon_button(mid.cut_left(24.0), g::RIGHT, tr("Later"), Act::StudyAddDate(1));
+    let save_w = ui.p.measure(tr("Save"), 11.5, 600) + 18.0;
+    let cancel_w = ui.p.measure(tr("Cancel"), 11.5, 600) + 18.0;
+    ui.button(mid.cut_right(save_w), None, tr("Save"), Kind::Normal, Act::StudySaveTask);
+    mid.cut_right(4.0);
+    ui.button(mid.cut_right(cancel_w), None, tr("Cancel"), Kind::Quiet, Act::StudyEdit(None));
+    r.cut_top(4.0);
+    let mut bot = r.cut_top(26.0);
+    if st.study_edit.is_none() {
+        let cats: Vec<_> = smooth_core::study::Category::ALL.iter().map(|&cat| (cat.label().to_string(), st.study_cat == cat, Act::StudyAddCat(cat))).collect();
+        ui.segments(bot, &cats);
+    } else {
+        let label = format!("{}: {}", tr("Today"), st.day.key());
+        let w = ui.p.measure(&label, 11.5, 600) + 16.0;
+        ui.button(bot.cut_left(w), None, &label, Kind::Quiet, Act::StudyAddDate(0));
+    }
+}
+
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
+        Tab::LockIn => {
+            let today = st.today();
+            if st.study.light.as_ref().is_some_and(|l| l.day == today) {
+                1 + st.study.tasks_on(today).iter().filter(|t| t.kind == smooth_core::study::TaskKind::Custom).count()
+            } else {
+                st.study.tasks_on(today).len()
+            }
+        }
         Tab::Lyrics => st.lyrics.as_ref().map_or(0, |l| l.len()),
         Tab::Notes => st.note_rows().len(),
     }
@@ -451,6 +570,7 @@ fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
+        Tab::LockIn => 44.0,
         Tab::Notes => 62.0,
         Tab::Lyrics => 34.0,
     }
@@ -517,6 +637,52 @@ pub fn body(ui: &mut Ui) {
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
+            }
+        }
+        Tab::LockIn => {
+            let today = st.today();
+            let draw_check = |ui: &mut Ui, b: Rect, done: bool| {
+                if done {
+                    ui.p.fill(b, 6.0, c.accent);
+                    ui.p.icon(g::CHECK, b, 11.0, c.on_accent);
+                } else {
+                    ui.p.stroke(b, 6.0, 1.6, c.faint);
+                }
+            };
+            let light_active = st.study.light.as_ref().filter(|l| l.day == today);
+            if let Some(l) = light_active {
+                let mut r = a.cut_top(h);
+                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
+                ui.spot(hit, &l.title, 10.0, Act::StudyLightDone).role = Role::Toggle(l.done);
+                r.cut_left(8.0);
+                draw_check(ui, r.cut_left(20.0).center(18.0, 18.0), l.done);
+                r.cut_left(10.0);
+                ui.text(&l.title, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, if l.done { c.faint } else { c.text });
+                ui.text(&format!("{}m · {}", l.minutes, tr("Light day")), rect(r.x, r.y + 23.0, r.w, 16.0), 11.0, 400, c.accent);
+            }
+            for t in st.study.tasks_on(today) {
+                if light_active.is_some() && t.kind != smooth_core::study::TaskKind::Custom {
+                    continue;
+                }
+                let mut r = a.cut_top(h);
+                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
+                let s = ui.spot(hit, &t.title, 10.0, Act::StudyDone(t.id));
+                s.role = Role::Toggle(t.done);
+                s.alt = Act::Open(What::Menu(Menu::StudyTask(t.id)));
+                r.cut_left(8.0);
+                draw_check(ui, r.cut_left(20.0).center(18.0, 18.0), t.done);
+                r.cut_left(10.0);
+                ui.icon_button(r.cut_right(28.0).center(24.0, 24.0), g::CALENDAR, tr("Move to tomorrow"), Act::Open(What::Menu(Menu::StudyTask(t.id))));
+                ui.icon_button(r.cut_right(28.0).center(24.0, 24.0), g::EDIT, tr("Edit"), Act::StudyEdit(Some(t.id)));
+                ui.text(&t.title, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, if t.done { c.faint } else { c.text });
+                let mut sub = format!("{}m · {}", t.minutes, t.category.label());
+                if t.moved() {
+                    sub += " · moved";
+                }
+                if t.at_risk {
+                    sub += " · at risk";
+                }
+                ui.text(&sub, rect(r.x, r.y + 23.0, r.w, 16.0), 11.0, 400, if t.at_risk { c.warn } else { c.dim });
             }
         }
         Tab::Lyrics => {

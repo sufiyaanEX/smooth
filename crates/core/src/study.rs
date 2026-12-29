@@ -65,10 +65,7 @@ impl TaskKind {
     }
 
     pub fn is_light_eligible(self) -> bool {
-        matches!(
-            self,
-            TaskKind::PythonLesson | TaskKind::WritingCode | TaskKind::Problem | TaskKind::ReSolve | TaskKind::Revision | TaskKind::ExamReSolve
-        )
+        matches!(self, TaskKind::PythonLesson | TaskKind::WritingCode | TaskKind::Problem | TaskKind::ReSolve | TaskKind::Revision | TaskKind::ExamReSolve)
     }
 }
 
@@ -200,9 +197,17 @@ impl StudySettings {
         } else if d <= Date::new(2027, 1, 17) {
             150
         } else if d <= Date::new(2027, 1, 31) {
-            if wd == 6 { 180 } else { 120 }
+            if wd == 6 {
+                180
+            } else {
+                120
+            }
         } else if d < Date::new(2027, 6, 14) {
-            if wd == 6 { 180 } else { 150 }
+            if wd == 6 {
+                180
+            } else {
+                150
+            }
         } else {
             180
         }
@@ -245,16 +250,7 @@ pub struct StudyState {
 
 impl Default for StudyState {
     fn default() -> Self {
-        Self {
-            initialized: false,
-            next_id: 1,
-            settings: StudySettings::default(),
-            tasks: vec![],
-            light: None,
-            light_days_done: vec![],
-            total_plan_minutes: 0,
-            last_replanned: None,
-        }
+        Self { initialized: false, next_id: 1, settings: StudySettings::default(), tasks: vec![], light: None, light_days_done: vec![], total_plan_minutes: 0, last_replanned: None }
     }
 }
 
@@ -299,11 +295,7 @@ const WEEKS: &[(Date, &[ProblemSpec], Option<&str>)] = &[
     // Jan 18
     (
         Date { y: 2027, m: 1, d: 18 },
-        &[
-            prob("Contains Duplicate", Diff::Easy, "contains-duplicate"),
-            prob("Two Sum", Diff::Easy, "two-sum"),
-            prob("Valid Anagram", Diff::Easy, "valid-anagram"),
-        ],
+        &[prob("Contains Duplicate", Diff::Easy, "contains-duplicate"), prob("Two Sum", Diff::Easy, "two-sum"), prob("Valid Anagram", Diff::Easy, "valid-anagram")],
         Some("Learn time complexity"),
     ),
     // Jan 25
@@ -444,11 +436,7 @@ const WEEKS: &[(Date, &[ProblemSpec], Option<&str>)] = &[
     // May 3
     (
         Date { y: 2027, m: 5, d: 3 },
-        &[
-            prob("Number of 1 Bits", Diff::Easy, "number-of-1-bits"),
-            prob("Counting Bits", Diff::Easy, "counting-bits"),
-            prob("Reverse Bits", Diff::Easy, "reverse-bits"),
-        ],
+        &[prob("Number of 1 Bits", Diff::Easy, "number-of-1-bits"), prob("Counting Bits", Diff::Easy, "counting-bits"), prob("Reverse Bits", Diff::Easy, "reverse-bits")],
         Some("Exam preparation"),
     ),
     // May 10..Jun 7 (End-sems 11 May-12 Jun; May 10 gets an old problem re-solve)
@@ -571,11 +559,7 @@ impl StudyState {
     }
 
     fn used_minutes_on(&self, d: Date, exclude_id: Option<u64>) -> u16 {
-        self.tasks
-            .iter()
-            .filter(|t| !t.dropped && t.scheduled == d && Some(t.id) != exclude_id)
-            .map(|t| t.minutes)
-            .sum()
+        self.tasks.iter().filter(|t| !t.dropped && t.scheduled == d && Some(t.id) != exclude_id).map(|t| t.minutes).sum()
     }
 
     fn find_slot(&self, from: Date, minutes: u16, allow_extra: bool, exclude_id: Option<u64>) -> Date {
@@ -596,20 +580,7 @@ impl StudyState {
     fn push_plan(&mut self, title: String, minutes: u16, category: Category, kind: TaskKind, desired: Date, url: Option<String>) {
         let id = self.alloc_id();
         let day = if kind == TaskKind::ExamReSolve { desired } else { self.find_slot(desired, minutes, false, None) };
-        self.tasks.push(Task {
-            id,
-            title,
-            minutes,
-            original_minutes: minutes,
-            category,
-            kind,
-            first_scheduled: day,
-            scheduled: day,
-            done: false,
-            dropped: false,
-            at_risk: false,
-            url,
-        });
+        self.tasks.push(Task { id, title, minutes, original_minutes: minutes, category, kind, first_scheduled: day, scheduled: day, done: false, dropped: false, at_risk: false, url });
     }
 
     /// Creates the plan tasks once from PLAN.md and the 75-problem sheet.
@@ -653,11 +624,7 @@ impl StudyState {
             }
             d = d.add(1);
         }
-        for (sun, title) in [
-            (Date::new(2027, 1, 3), "Set up Python"),
-            (Date::new(2027, 1, 10), "Small exercises"),
-            (Date::new(2027, 1, 17), "Small exercises"),
-        ] {
+        for (sun, title) in [(Date::new(2027, 1, 3), "Set up Python"), (Date::new(2027, 1, 10), "Small exercises"), (Date::new(2027, 1, 17), "Small exercises")] {
             self.push_plan(title.into(), 60, Category::PythonAndProblems, TaskKind::OneOff, sun, None);
         }
 
@@ -738,11 +705,7 @@ impl StudyState {
                 let cap = self.settings.daily_minutes(d);
                 let mut used = self.used_minutes_on(d, None);
                 // Add revision sessions in 30-min blocks while spare time >= 30 min (at most 2 per day, and only from problems introduced by d).
-                let available: Vec<&ProblemSpec> = WEEKS
-                    .iter()
-                    .filter(|(w, _, _)| *w <= d)
-                    .flat_map(|(_, ps, _)| ps.iter())
-                    .collect();
+                let available: Vec<&ProblemSpec> = WEEKS.iter().filter(|(w, _, _)| *w <= d).flat_map(|(_, ps, _)| ps.iter()).collect();
                 let mut added = 0;
                 while !available.is_empty() && used + 30 <= cap && added < 2 {
                     let p = available[rev_idx % available.len()];
@@ -756,12 +719,7 @@ impl StudyState {
         }
 
         self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
-        self.total_plan_minutes = self
-            .tasks
-            .iter()
-            .filter(|t| t.kind.is_plan() && t.first_scheduled <= PLAN_END)
-            .map(|t| t.original_minutes as u32)
-            .sum();
+        self.total_plan_minutes = self.tasks.iter().filter(|t| t.kind.is_plan() && t.first_scheduled <= PLAN_END).map(|t| t.original_minutes as u32).sum();
         self.initialized = true;
     }
 
@@ -797,12 +755,7 @@ impl StudyState {
             }
         }
 
-        let missed_minutes: u32 = self
-            .tasks
-            .iter()
-            .filter(|t| missed_ids.contains(&t.id))
-            .map(|t| t.minutes as u32)
-            .sum();
+        let missed_minutes: u32 = self.tasks.iter().filter(|t| missed_ids.contains(&t.id)).map(|t| t.minutes as u32).sum();
 
         let window_end = today.add(21);
         let full_reschedule = missed_minutes > 360;
@@ -810,13 +763,7 @@ impl StudyState {
         let mut pool_ids = missed_ids;
         if full_reschedule {
             for t in &self.tasks {
-                if !t.done
-                    && !t.dropped
-                    && t.kind != TaskKind::ExamReSolve
-                    && t.kind != TaskKind::Custom
-                    && t.scheduled >= today
-                    && t.scheduled <= window_end
-                {
+                if !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve && t.kind != TaskKind::Custom && t.scheduled >= today && t.scheduled <= window_end {
                     pool_ids.push(t.id);
                 }
             }
@@ -910,12 +857,8 @@ impl StudyState {
         if self.light.as_ref().is_some_and(|l| l.day == today) {
             return false;
         }
-        let today_unfinished: Vec<(u64, String, bool)> = self
-            .tasks
-            .iter()
-            .filter(|t| !t.done && !t.dropped && t.scheduled == today)
-            .map(|t| (t.id, t.title.clone(), t.kind.is_light_eligible()))
-            .collect();
+        let today_unfinished: Vec<(u64, String, bool)> =
+            self.tasks.iter().filter(|t| !t.done && !t.dropped && t.scheduled == today).map(|t| (t.id, t.title.clone(), t.kind.is_light_eligible())).collect();
         let Some((src_id, title, _)) = today_unfinished.iter().find(|x| x.2).or(today_unfinished.first()).cloned() else {
             return false;
         };
@@ -974,13 +917,7 @@ impl StudyState {
             .filter(|t| !t.dropped && !t.done && t.scheduled == today)
             .min_by_key(|t| (t.category.priority(), t.id))
             .map(|t| (t, false))
-            .or_else(|| {
-                self.tasks
-                    .iter()
-                    .filter(|t| !t.dropped && !t.done && t.scheduled > today)
-                    .min_by_key(|t| (t.scheduled, t.category.priority(), t.id))
-                    .map(|t| (t, false))
-            })
+            .or_else(|| self.tasks.iter().filter(|t| !t.dropped && !t.done && t.scheduled > today).min_by_key(|t| (t.scheduled, t.category.priority(), t.id)).map(|t| (t, false)))
     }
 
     pub fn is_day_completed(&self, d: Date) -> bool {
@@ -1006,18 +943,8 @@ impl StudyState {
 
     pub fn progress(&self, today: Date) -> Progress {
         let total = self.total_plan_minutes.max(1);
-        let completed: u32 = self
-            .tasks
-            .iter()
-            .filter(|t| t.kind.is_plan() && t.done && !t.dropped)
-            .map(|t| t.original_minutes as u32)
-            .sum();
-        let scheduled_to_today: u32 = self
-            .tasks
-            .iter()
-            .filter(|t| t.kind.is_plan() && t.first_scheduled <= today)
-            .map(|t| t.original_minutes as u32)
-            .sum();
+        let completed: u32 = self.tasks.iter().filter(|t| t.kind.is_plan() && t.done && !t.dropped).map(|t| t.original_minutes as u32).sum();
+        let scheduled_to_today: u32 = self.tasks.iter().filter(|t| t.kind.is_plan() && t.first_scheduled <= today).map(|t| t.original_minutes as u32).sum();
         Progress {
             bar: (completed as f32 / total as f32).clamp(0.0, 1.0),
             marker: (scheduled_to_today as f32 / total as f32).clamp(0.0, 1.0),
@@ -1071,8 +998,7 @@ mod tests {
 
     #[test]
     fn missed_week_drops_late_aptitude_and_respects_priority() {
-        let mut s = StudyState::default();
-        s.initialized = true;
+        let mut s = StudyState { initialized: true, ..Default::default() };
         // Put missed tasks > 7 days ago and <= 7 days ago.
         let old = Date::new(2027, 2, 1);
         let today = Date::new(2027, 2, 10); // 9 days later
@@ -1118,8 +1044,7 @@ mod tests {
 
     #[test]
     fn full_backlog_over_6h_reschedules_next_3_weeks_and_marks_at_risk() {
-        let mut s = StudyState::default();
-        s.initialized = true;
+        let mut s = StudyState { initialized: true, ..Default::default() };
         s.settings.auto_hours = false;
         s.settings.weekday_minutes = 60;
         s.settings.saturday_minutes = 0;
@@ -1202,13 +1127,7 @@ mod tests {
 
         // Backlog during exams must skip exam dates and wait until after exams end.
         s.replan(Date::new(2027, 5, 12));
-        assert!(
-            s.tasks
-                .iter()
-                .filter(|t| !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve)
-                .all(|t| s.settings.exam_on(t.scheduled).is_none()),
-            "plan & backlog tasks wait until exams end"
-        );
+        assert!(s.tasks.iter().filter(|t| !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve).all(|t| s.settings.exam_on(t.scheduled).is_none()), "plan & backlog tasks wait until exams end");
     }
 
     #[test]

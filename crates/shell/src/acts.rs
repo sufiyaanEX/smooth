@@ -377,6 +377,116 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::StudyDone(id) => {
+                if self.st.study.toggle_task(id) {
+                    self.study_changed();
+                }
+            }
+            Act::StudyLight => {
+                let today = self.st.today();
+                if self.st.study.activate_light_day(today) {
+                    self.study_changed();
+                }
+            }
+            Act::StudyLightDone => {
+                let today = self.st.today();
+                if self.st.study.toggle_light_session(today) {
+                    self.study_changed();
+                }
+            }
+            Act::StudyToggleAdd => {
+                self.st.study_add ^= true;
+                self.st.study_edit = None;
+                if self.st.study_add {
+                    self.st.study_minutes = 45;
+                    self.st.study_date = self.st.today();
+                    self.st.drafts.insert(Field::StudyTitle, TextBox::default());
+                    self.set_field(Some(Field::StudyTitle));
+                } else {
+                    self.set_field(None);
+                }
+                self.dirty |= topic::LISTS | topic::EDIT;
+            }
+            Act::StudyEdit(id) => {
+                if let Some(id) = id {
+                    if let Some(t) = self.st.study.tasks.iter().find(|t| t.id == id).cloned() {
+                        self.st.study_add = true;
+                        self.st.study_edit = Some(id);
+                        self.st.study_minutes = t.minutes;
+                        self.st.study_cat = t.category;
+                        self.st.study_date = t.scheduled;
+                        self.st.drafts.insert(Field::StudyTitle, TextBox::new(&t.title));
+                        self.set_field(Some(Field::StudyTitle));
+                        self.dirty |= topic::LISTS | topic::EDIT;
+                    }
+                } else {
+                    self.st.study_add = false;
+                    self.st.study_edit = None;
+                    self.set_field(None);
+                    self.dirty |= topic::LISTS | topic::EDIT;
+                }
+            }
+            Act::StudyAddMin(delta) => {
+                let next = (self.st.study_minutes as i16 + delta).clamp(5, 360) as u16;
+                self.st.study_minutes = next;
+                self.dirty |= topic::LISTS;
+            }
+            Act::StudyAddCat(cat) => {
+                self.st.study_cat = cat;
+                self.dirty |= topic::LISTS;
+            }
+            Act::StudyAddDate(delta) => {
+                self.st.study_date = if delta == 0 { self.st.day } else { self.st.study_date.add(delta) };
+                self.dirty |= topic::LISTS;
+            }
+            Act::StudySaveTask => self.save_study_task(),
+            Act::StudyMove(id, day) => {
+                if self.st.study.move_task(id, day) {
+                    self.study_changed();
+                }
+            }
+            Act::StudyDelete(id) => {
+                if self.st.study.delete_custom_task(id) {
+                    self.study_changed();
+                }
+            }
+            Act::StudyAutoHours => {
+                self.st.study.settings.auto_hours ^= true;
+                self.study_changed();
+            }
+            Act::StudySetHours { weekday, saturday, sunday } => {
+                self.st.study.settings.auto_hours = false;
+                if let Some(m) = weekday {
+                    self.st.study.settings.weekday_minutes = m;
+                }
+                if let Some(m) = saturday {
+                    self.st.study.settings.saturday_minutes = m;
+                }
+                if let Some(m) = sunday {
+                    self.st.study.settings.sunday_minutes = m;
+                }
+                self.study_changed();
+            }
+            Act::StudyAddRange(kind) => self.add_study_range(kind),
+            Act::StudyRemoveRange(is_exam, idx) => {
+                let list = if is_exam { &mut self.st.study.settings.exams } else { &mut self.st.study.settings.holidays };
+                if idx < list.len() {
+                    list.remove(idx);
+                    self.study_changed();
+                }
+            }
+            Act::StudyShiftRange(is_exam, idx, delta) => {
+                let list = if is_exam { &mut self.st.study.settings.exams } else { &mut self.st.study.settings.holidays };
+                if let Some(r) = list.get_mut(idx) {
+                    r.start = r.start.add(delta);
+                    r.end = r.end.add(delta);
+                    self.study_changed();
+                }
+            }
+            Act::StudyExport => {
+                self.close(false);
+                jobs::export_study(&self.link, self.st.study.clone());
+            }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
                     self.st.toast = None;
@@ -863,6 +973,54 @@ impl App {
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
+    pub fn study_changed(&mut self) {
+        self.unsaved.study = true;
+        self.after(Tick::Save, 500);
+        self.dirty |= topic::LISTS | topic::AGENDA | topic::PILL | topic::VIEW;
+    }
+    fn save_study_task(&mut self) {
+        let title = self.st.draft(Field::StudyTitle).trim().to_string();
+        if title.is_empty() {
+            return;
+        }
+        let mins = self.st.study_minutes;
+        let date = self.st.study_date;
+        if let Some(id) = self.st.study_edit {
+            self.st.study.edit_task(id, title, mins, date);
+        } else {
+            self.st.study.add_task(title, mins, date, self.st.study_cat);
+        }
+        self.st.study_add = false;
+        self.st.study_edit = None;
+        self.st.drafts.insert(Field::StudyTitle, TextBox::default());
+        self.set_field(None);
+        self.study_changed();
+    }
+    fn add_study_range(&mut self, kind: smooth_core::study::RangeKind) {
+        let label = self.st.draft(Field::StudyRangeLabel).trim().to_string();
+        let raw = self.st.draft(Field::StudyRangeDates).trim().to_string();
+        let Some((start, end)) = parse_date_range(&raw) else { return };
+        let label = if label.is_empty() {
+            match kind {
+                smooth_core::study::RangeKind::Mst => "MST",
+                smooth_core::study::RangeKind::EndSem => "End-sem",
+                smooth_core::study::RangeKind::Holiday => "Holiday",
+            }
+            .to_string()
+        } else {
+            label
+        };
+        let range = smooth_core::study::DateRange { label, start, end, kind };
+        if kind == smooth_core::study::RangeKind::Holiday {
+            self.st.study.settings.holidays.push(range);
+        } else {
+            self.st.study.settings.exams.push(range);
+        }
+        self.st.drafts.insert(Field::StudyRangeLabel, TextBox::default());
+        self.st.drafts.insert(Field::StudyRangeDates, TextBox::default());
+        self.set_field(None);
+        self.study_changed();
+    }
     fn events_changed(&mut self) {
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
@@ -897,6 +1055,8 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
+            Field::StudyTitle => self.save_study_task(),
+            Field::StudyRangeLabel | Field::StudyRangeDates => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -1026,4 +1186,15 @@ impl App {
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
     }
+}
+
+fn parse_date_range(raw: &str) -> Option<(smooth_core::date::Date, smooth_core::date::Date)> {
+    let raw = raw.trim();
+    if let Some((a, b)) = raw.split_once("..") {
+        let s = smooth_core::date::Date::parse(a.trim())?;
+        let e = smooth_core::date::Date::parse(b.trim())?;
+        return Some(if s <= e { (s, e) } else { (e, s) });
+    }
+    let d = smooth_core::date::Date::parse(raw)?;
+    Some((d, d))
 }

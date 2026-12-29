@@ -28,6 +28,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Islands => (g::ISLANDS, tr("Islands")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
         Page::Home => (g::HOME, tr("Home panel")),
+        Page::LockIn => (g::FOCUS, tr("Lock In")),
         Page::Quick => (g::SLIDERS, tr("Quick settings")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -277,12 +278,13 @@ pub fn date_name(st: &State, d: DateShows) -> String {
 }
 
 /// The ways of the pill to rest, with their names.
-pub fn at_rest() -> [(AtRest, &'static str); 6] {
+pub fn at_rest() -> [(AtRest, &'static str); 7] {
     [
         (AtRest::Greeting, tr("Greeting")),
         (AtRest::Date, tr("Date")),
         (AtRest::Weather, tr("Weather")),
         (AtRest::Words, tr("Your own words")),
+        (AtRest::Study, tr("Next study task")),
         (AtRest::Dot, tr("Only a dot")),
         (AtRest::Nothing, tr("Nothing")),
     ]
@@ -411,6 +413,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.timer",
             "home.stash",
             "home.todo",
+            "home.lock_in",
             "home.notifications",
             "home.calendar",
             "home.focus_minutes",
@@ -419,6 +422,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.remind_minutes",
             "home.ring",
         ],
+        Page::LockIn => &[],
         Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime"],
         Page::Search => &[
             "search.engine",
@@ -483,6 +487,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Islands => islands(l),
         Page::Apps => apps(l),
         Page::Home => home(l),
+        Page::LockIn => lock_in(l),
         Page::Quick => quick(l),
         Page::Search => search(l),
         Page::Alerts => alerts(l),
@@ -931,6 +936,7 @@ fn home(l: &mut List) {
     l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
     l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
     l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
+    l.toggle(tr("Lock In"), "", cfg.home.lock_in, |c| c.home.lock_in ^= true);
     l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
     l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
     l.section(tr("Timer and focus"));
@@ -940,6 +946,73 @@ fn home(l: &mut List) {
     l.pick(tr("Break after focus"), tr("Starts by itself"), picks!(cfg.home.break_minutes, home.break_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15));
     l.section(tr("Calendar"));
     l.pick(tr("Remind before events"), tr("Minutes"), picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
+}
+
+fn lock_in(l: &mut List) {
+    let st = l.ui.st;
+    let today = st.today();
+    let p = st.study.progress(today);
+    let streak = st.study.completed_last_7_days(today);
+    let pct = (p.bar * 100.0).round() as u32;
+    let done_h = p.completed_minutes as f32 / 60.0;
+    let total_h = p.total_minutes as f32 / 60.0;
+
+    l.section(tr("Progress"));
+    l.row(tr("Completed in last 7 days"), &format!("{streak} / 7"), 0.0);
+    l.row(tr("Overall progress"), &format!("{pct}% · {done_h:.1} / {total_h:.0} h"), 0.0);
+
+    l.section(tr("Daily hours"));
+    l.switch(tr("Follow PLAN.md daily routine"), "", st.study.settings.auto_hours, Act::StudyAutoHours);
+    let wd_cur = if st.study.settings.auto_hours { st.study.settings.daily_minutes(today) } else { st.study.settings.weekday_minutes };
+    let sat_cur = st.study.settings.saturday_minutes;
+    let sun_cur = st.study.settings.sunday_minutes;
+    let hour_items = |cur: u16, choices: &[(u16, &str)], make: fn(u16) -> Act| -> Vec<(String, bool, Act)> { choices.iter().map(|&(m, lbl)| (lbl.to_string(), cur == m, make(m))).collect() };
+    l.choose(
+        tr("Weekday hours"),
+        "",
+        &hour_items(wd_cur, &[(60, "1h"), (90, "1.5h"), (120, "2h"), (150, "2.5h"), (180, "3h"), (240, "4h")], |m| Act::StudySetHours { weekday: Some(m), saturday: None, sunday: None }),
+    );
+    l.choose(
+        tr("Saturday hours"),
+        "",
+        &hour_items(sat_cur, &[(0, "0h"), (30, "30m"), (60, "1h"), (90, "1.5h"), (120, "2h")], |m| Act::StudySetHours { weekday: None, saturday: Some(m), sunday: None }),
+    );
+    l.choose(tr("Sunday hours"), "", &hour_items(sun_cur, &[(0, "0h"), (60, "1h"), (120, "2h"), (180, "3h"), (240, "4h")], |m| Act::StudySetHours { weekday: None, saturday: None, sunday: Some(m) }));
+
+    l.section(tr("Pill"));
+    let show_in_pill = st.cfg.pill.at_rest == AtRest::Study;
+    l.toggle(tr("Show next task in pill"), "", show_in_pill, |c| {
+        c.pill.at_rest = if c.pill.at_rest == AtRest::Study { AtRest::Greeting } else { AtRest::Study };
+    });
+    l.toggle(tr("Show Lock In tab"), "", st.cfg.home.lock_in, |c| c.home.lock_in ^= true);
+
+    l.section(tr("Exams and holidays"));
+    for (is_exam, list) in [(true, &st.study.settings.exams), (false, &st.study.settings.holidays)] {
+        for (idx, r) in list.iter().enumerate() {
+            let range = if r.start == r.end { r.start.key() } else { format!("{} .. {}", r.start.key(), r.end.key()) };
+            if let Some(q) = l.row(&r.label, &range, 110.0) {
+                let mut x = q.right();
+                l.ui.icon_button(rect(x - 28.0, q.cy() - 14.0, 28.0, 28.0), g::CLOSE, tr("Delete"), Act::StudyRemoveRange(is_exam, idx));
+                x -= 32.0;
+                l.ui.icon_button(rect(x - 28.0, q.cy() - 14.0, 28.0, 28.0), g::RIGHT, tr("Shift later"), Act::StudyShiftRange(is_exam, idx, 1));
+                x -= 30.0;
+                l.ui.icon_button(rect(x - 28.0, q.cy() - 14.0, 28.0, 28.0), g::LEFT, tr("Shift earlier"), Act::StudyShiftRange(is_exam, idx, -1));
+            }
+        }
+    }
+    l.field(tr("Name"), "", Field::StudyRangeLabel, "MST / Holiday");
+    l.field(tr("Dates (YYYY-MM-DD or A..B)"), "", Field::StudyRangeDates, "2027-07-10..2027-07-12");
+    l.choose(
+        tr("Add"),
+        "",
+        &[
+            (tr("Add exam").to_string(), false, Act::StudyAddRange(smooth_core::study::RangeKind::Mst)),
+            (tr("Add holiday").to_string(), false, Act::StudyAddRange(smooth_core::study::RangeKind::Holiday)),
+        ],
+    );
+
+    l.section(tr("Backup"));
+    l.button(tr("Export study backup"), tr("Saves tasks and settings as JSON"), tr("Export study backup"), Act::StudyExport);
 }
 
 fn quick(l: &mut List) {

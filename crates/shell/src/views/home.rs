@@ -9,6 +9,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
+const W_LOCKIN: f32 = 528.0;
 const PAD: f32 = 18.0;
 /// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
@@ -97,12 +98,17 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
 /// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
 /// another one is chosen. What was copied is always a lot, and has a window of its own.
 fn needs(st: &State) -> f32 {
+    let lock_in_open = tab(st) == Some(Tab::LockIn);
     tabs(st)
         .into_iter()
         .map(|t| match t {
             Tab::Stash => 0.0,
-            Tab::LockIn if rows(st, t) == 0 && !st.study_add => 0.0,
-            Tab::LockIn => rows(st, t) as f32 * row_height(t) + 90.0 + if st.study_add { 60.0 } else { 0.0 },
+            Tab::LockIn if !lock_in_open => 0.0,
+            Tab::LockIn => {
+                let min_h = if st.study_add { 290.0 } else { 246.0 };
+                let chrome = if st.study_add { 164.0 } else { 98.0 };
+                (rows(st, t) as f32 * row_height(t) + chrome).max(min_h)
+            }
             Tab::Todo => rows(st, t) as f32 * row_height(t) + 42.0,
             _ => rows(st, t) as f32 * row_height(t) + 34.0,
         })
@@ -114,7 +120,8 @@ pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
+    let w = if tab(st) == Some(Tab::LockIn) { W_LOCKIN } else { W };
+    (w, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
@@ -193,12 +200,12 @@ pub fn draw(ui: &mut Ui) {
             list.cut_bottom(6.0);
         }
         if on == Tab::LockIn {
-            draw_study_header(ui, list.cut_top(48.0));
-            list.cut_top(4.0);
+            draw_study_header(ui, list.cut_top(52.0));
+            list.cut_top(6.0);
             if st.study_add {
-                draw_study_form(ui, list.cut_bottom(92.0));
+                draw_study_form(ui, list.cut_bottom(98.0));
             } else {
-                let mut bar = list.cut_bottom(30.0);
+                let mut bar = list.cut_bottom(32.0);
                 let add_w = ui.p.measure(tr("Add study task"), 13.0, 600) + 52.0;
                 ui.button(bar.cut_left(add_w), Some(g::ADD), tr("Add study task"), Kind::Quiet, Act::StudyToggleAdd);
                 if let Some((r, _)) = st.study.settings.exam_on(st.today()) {
@@ -216,6 +223,7 @@ pub fn draw(ui: &mut Ui) {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+                Tab::LockIn if st.study_add && list.h < 90.0 => {}
                 Tab::LockIn if st.today() < smooth_core::study::PLAN_START => ui.empty(list, g::TODO, tr("Starts 1 Jan"), tr("Your daily study plan begins on 1 January")),
                 Tab::LockIn => ui.empty(list, g::TODO, tr("All done for today"), tr("Rest up or add a custom study task")),
                 Tab::Notes if st.notes_denied => {
@@ -521,31 +529,31 @@ fn draw_study_form(ui: &mut Ui, mut r: Rect) {
     let st = ui.st;
     ui.field(r.cut_top(32.0), Field::StudyTitle, tr("Task title"), Some(g::EDIT), 12.5);
     r.cut_top(4.0);
-    let mut mid = r.cut_top(26.0);
+    let mut mid = r.cut_top(28.0);
     ui.icon_button(mid.cut_left(24.0), g::LEFT, tr("Shift earlier"), Act::StudyAddMin(-15));
     let min_txt = format!("{}m", st.study_minutes);
-    let mw = ui.p.measure(&min_txt, 11.5, 600) + 10.0;
-    ui.center(&min_txt, mid.cut_left(mw), 11.5, 600, ui.c.text);
+    let mw = ui.p.measure(&min_txt, 12.0, 600) + 12.0;
+    ui.center(&min_txt, mid.cut_left(mw), 12.0, 600, ui.c.text);
     ui.icon_button(mid.cut_left(24.0), g::RIGHT, tr("Shift later"), Act::StudyAddMin(15));
     mid.cut_left(8.0);
     ui.icon_button(mid.cut_left(24.0), g::LEFT, tr("Earlier"), Act::StudyAddDate(-1));
     let d_txt = st.study_date.key();
-    let dw = ui.p.measure(&d_txt, 11.5, 600) + 10.0;
-    ui.center(&d_txt, mid.cut_left(dw), 11.5, 600, ui.c.dim);
+    let dw = ui.p.measure(&d_txt, 12.0, 600) + 12.0;
+    ui.center(&d_txt, mid.cut_left(dw), 12.0, 600, ui.c.dim);
     ui.icon_button(mid.cut_left(24.0), g::RIGHT, tr("Later"), Act::StudyAddDate(1));
-    let save_w = ui.p.measure(tr("Save"), 11.5, 600) + 18.0;
-    let cancel_w = ui.p.measure(tr("Cancel"), 11.5, 600) + 18.0;
+    let save_w = ui.p.measure(tr("Save"), 12.5, 600) + 30.0;
+    let cancel_w = ui.p.measure(tr("Cancel"), 12.5, 600) + 30.0;
     ui.button(mid.cut_right(save_w), None, tr("Save"), Kind::Normal, Act::StudySaveTask);
-    mid.cut_right(4.0);
+    mid.cut_right(6.0);
     ui.button(mid.cut_right(cancel_w), None, tr("Cancel"), Kind::Quiet, Act::StudyEdit(None));
-    r.cut_top(4.0);
-    let mut bot = r.cut_top(26.0);
+    r.cut_top(6.0);
+    let mut bot = r.cut_top(28.0);
     if st.study_edit.is_none() {
-        let cats: Vec<_> = smooth_core::study::Category::ALL.iter().map(|&cat| (cat.label().to_string(), st.study_cat == cat, Act::StudyAddCat(cat))).collect();
+        let cats: Vec<_> = smooth_core::study::Category::ALL.iter().map(|&cat| (cat.short_label().to_string(), st.study_cat == cat, Act::StudyAddCat(cat))).collect();
         ui.segments(bot, &cats);
     } else {
         let label = format!("{}: {}", tr("Today"), st.day.key());
-        let w = ui.p.measure(&label, 11.5, 600) + 16.0;
+        let w = ui.p.measure(&label, 12.5, 600) + 26.0;
         ui.button(bot.cut_left(w), None, &label, Kind::Quiet, Act::StudyAddDate(0));
     }
 }

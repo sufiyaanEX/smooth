@@ -28,6 +28,15 @@ impl Category {
         }
     }
 
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Category::PythonAndProblems => "Python & DSA",
+            Category::Core => "Core CS",
+            Category::Project => "Project",
+            Category::Aptitude => "Aptitude",
+        }
+    }
+
     fn priority(self) -> u8 {
         match self {
             Category::PythonAndProblems => 0,

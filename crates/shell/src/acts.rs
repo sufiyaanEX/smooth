@@ -384,7 +384,7 @@ impl App {
             }
             Act::StudyLight => {
                 let today = self.st.today();
-                if self.st.study.activate_light_day(today) {
+                if self.st.study.toggle_light_day(today) {
                     self.study_changed();
                 }
             }

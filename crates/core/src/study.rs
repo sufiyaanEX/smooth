@@ -242,6 +242,8 @@ pub struct LightSession {
     pub title: String,
     pub minutes: u16,
     pub done: bool,
+    #[serde(default)]
+    pub moved_ids: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -873,16 +875,37 @@ impl StudyState {
         };
         // Move today's unfinished tasks forward starting tomorrow (treated as missed).
         let tomorrow = today.add(1);
+        let mut moved_ids = Vec::with_capacity(today_unfinished.len());
         for (id, _, _) in today_unfinished {
             let mins = self.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.minutes);
             let slot = self.find_slot(tomorrow, mins, true, Some(id));
             if let Some(t) = self.tasks.iter_mut().find(|t| t.id == id) {
                 t.scheduled = slot;
+                moved_ids.push(id);
             }
         }
-        self.light = Some(LightSession { day: today, source_task_id: src_id, title, minutes: 30, done: false });
+        self.light = Some(LightSession { day: today, source_task_id: src_id, title, minutes: 30, done: false, moved_ids });
         self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
         true
+    }
+
+    /// Turns Light day on for `today`, or turns it back off and restores moved tasks to `today`.
+    pub fn toggle_light_day(&mut self, today: Date) -> bool {
+        if let Some(l) = self.light.take() {
+            if l.day == today {
+                let ids: BTreeSet<u64> = l.moved_ids.into_iter().collect();
+                for t in &mut self.tasks {
+                    if !t.done && !t.dropped && (ids.contains(&t.id) || (ids.is_empty() && (t.id == l.source_task_id || (t.first_scheduled == today && t.scheduled > today)))) {
+                        t.scheduled = today;
+                    }
+                }
+                self.light_days_done.retain(|d| *d != today);
+                self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
+                return true;
+            }
+            self.light = Some(l);
+        }
+        self.activate_light_day(today)
     }
 
     pub fn toggle_light_session(&mut self, today: Date) -> bool {
@@ -1174,5 +1197,21 @@ mod tests {
         assert!(loaded.tasks.iter().find(|t| t.id == first_id).unwrap().done);
         assert_eq!(loaded.total_plan_minutes, s.total_plan_minutes);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn light_day_can_be_toggled_off_and_restores_tasks() {
+        let mut s = fresh();
+        let day = Date::new(2027, 1, 1);
+        let count = s.tasks_on(day).len();
+        assert!(count > 0);
+        assert!(s.toggle_light_day(day));
+        assert!(s.tasks_on(day).is_empty());
+        assert!(s.toggle_light_session(day));
+        assert!(s.is_day_completed(day));
+        assert!(s.toggle_light_day(day));
+        assert!(s.light.is_none());
+        assert!(!s.is_day_completed(day));
+        assert_eq!(s.tasks_on(day).len(), count);
     }
 }

@@ -497,8 +497,9 @@ fn draw_study_header(ui: &mut Ui, mut r: Rect) {
     if !light_active {
         ui.button(light_btn, None, tr("Light day"), Kind::Quiet, Act::StudyLight);
     } else {
-        ui.chosen(light_btn, 12.0, 0.22);
-        ui.center(tr("Light day"), light_btn, 11.5, 600, c.accent);
+        ui.chosen(light_btn, 12.0, 0.24);
+        ui.spot(light_btn, tr("Light day"), 12.0, Act::StudyLight).role = Role::Toggle(true);
+        ui.center(tr("Light day"), light_btn, 12.0, 600, c.accent);
     }
     top.cut_right(8.0);
     let streak_txt = format!("{streak}/7 d");

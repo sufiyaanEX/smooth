@@ -224,7 +224,8 @@ pub fn draw(ui: &mut Ui) {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::LockIn if st.study_add && list.h < 90.0 => {}
-                Tab::LockIn if st.today() < smooth_core::study::PLAN_START => ui.empty(list, g::TODO, tr("Starts 1 Jan"), tr("Your daily study plan begins on 1 January")),
+                Tab::LockIn if st.day < smooth_core::study::PLAN_START => ui.empty(list, g::TODO, tr("Starts 1 Jan"), tr("Your daily study plan begins on 1 January")),
+                Tab::LockIn if st.day != st.today() => ui.empty(list, g::TODO, tr("No study tasks on this day"), tr("Pick another day or add a study task")),
                 Tab::LockIn => ui.empty(list, g::TODO, tr("All done for today"), tr("Rest up or add a custom study task")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -491,15 +492,21 @@ fn draw_study_header(ui: &mut Ui, mut r: Rect) {
     let p = st.study.progress(today);
     let streak = st.study.completed_last_7_days(today);
     let mut top = r.cut_top(28.0);
-    let light_active = st.study.light.as_ref().is_some_and(|l| l.day == today);
-    let light_w = ui.p.measure(tr("Light day"), 12.5, 600) + 28.0;
-    let light_btn = top.cut_right(light_w).center(light_w, 24.0);
-    if !light_active {
-        ui.button(light_btn, None, tr("Light day"), Kind::Quiet, Act::StudyLight);
+    if st.day == today {
+        let light_active = st.study.light.as_ref().is_some_and(|l| l.day == today);
+        let light_w = ui.p.measure(tr("Light day"), 12.5, 600) + 28.0;
+        let light_btn = top.cut_right(light_w).center(light_w, 24.0);
+        if !light_active {
+            ui.button(light_btn, None, tr("Light day"), Kind::Quiet, Act::StudyLight);
+        } else {
+            ui.chosen(light_btn, 12.0, 0.24);
+            ui.spot(light_btn, tr("Light day"), 12.0, Act::StudyLight).role = Role::Toggle(true);
+            ui.center(tr("Light day"), light_btn, 12.0, 600, c.accent);
+        }
     } else {
-        ui.chosen(light_btn, 12.0, 0.24);
-        ui.spot(light_btn, tr("Light day"), 12.0, Act::StudyLight).role = Role::Toggle(true);
-        ui.center(tr("Light day"), light_btn, 12.0, 600, c.accent);
+        let day_txt = st.day.key();
+        let dw = ui.p.measure(&day_txt, 11.5, 600) + 12.0;
+        ui.right(&day_txt, top.cut_right(dw), 11.5, 600, c.accent);
     }
     top.cut_right(8.0);
     let streak_txt = format!("{streak}/7 d");
@@ -564,11 +571,11 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
         Tab::LockIn => {
-            let today = st.today();
-            if st.study.light.as_ref().is_some_and(|l| l.day == today) {
-                1 + st.study.tasks_on(today).iter().filter(|t| t.kind == smooth_core::study::TaskKind::Custom).count()
+            let day = st.day;
+            if day == st.today() && st.study.light.as_ref().is_some_and(|l| l.day == day) {
+                1 + st.study.tasks_on(day).iter().filter(|t| t.kind == smooth_core::study::TaskKind::Custom).count()
             } else {
-                st.study.tasks_on(today).len()
+                st.study.tasks_on(day).len()
             }
         }
         Tab::Lyrics => st.lyrics.as_ref().map_or(0, |l| l.len()),
@@ -649,6 +656,7 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::LockIn => {
+            let day = st.day;
             let today = st.today();
             let draw_check = |ui: &mut Ui, b: Rect, done: bool| {
                 if done {
@@ -658,7 +666,7 @@ pub fn body(ui: &mut Ui) {
                     ui.p.stroke(b, 6.0, 1.6, c.faint);
                 }
             };
-            let light_active = st.study.light.as_ref().filter(|l| l.day == today);
+            let light_active = if day == today { st.study.light.as_ref().filter(|l| l.day == today) } else { None };
             if let Some(l) = light_active {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
@@ -669,7 +677,7 @@ pub fn body(ui: &mut Ui) {
                 ui.text(&l.title, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, if l.done { c.faint } else { c.text });
                 ui.text(&format!("{}m · {}", l.minutes, tr("Light day")), rect(r.x, r.y + 23.0, r.w, 16.0), 11.0, 400, c.accent);
             }
-            for t in st.study.tasks_on(today) {
+            for t in st.study.tasks_on(day) {
                 if light_active.is_some() && t.kind != smooth_core::study::TaskKind::Custom {
                     continue;
                 }

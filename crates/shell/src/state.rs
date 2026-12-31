@@ -1386,7 +1386,9 @@ impl State {
     /// How many that are, for the dots under a day. More than `most` are not counted.
     pub fn count(&self, day: Date, most: usize) -> usize {
         let (events, own) = self.planned(day);
-        let study_count = usize::from(self.study.settings.exam_on(day).is_some()) + usize::from(self.study.settings.holiday_on(day).is_some()) + self.study.moved_tasks_on(day).len();
+        let has_unmoved = self.study.tasks_on(day).iter().any(|t| !t.moved());
+        let study_count =
+            usize::from(self.study.settings.exam_on(day).is_some()) + usize::from(self.study.settings.holiday_on(day).is_some()) + self.study.moved_tasks_on(day).len() + usize::from(has_unmoved);
         (events.count() + own.count() + study_count).min(most)
     }
     /// Events of one day, own ones included, in order.
@@ -1404,6 +1406,12 @@ impl State {
         }
         if let Some(h) = self.study.settings.holiday_on(day) {
             v.push((a, b, h.label.clone(), "Holiday".into(), None, None));
+        }
+        let unmoved: Vec<_> = self.study.tasks_on(day).into_iter().filter(|t| !t.moved()).collect();
+        if !unmoved.is_empty() {
+            let mins: u16 = unmoved.iter().map(|t| t.minutes).sum();
+            let done = unmoved.iter().filter(|t| t.done).count();
+            v.push((a, b, format!("Lock In: {done}/{} tasks", unmoved.len()), format!("{mins}m"), None, None));
         }
         for t in self.study.moved_tasks_on(day) {
             v.push((a, b, format!("Moved: {}", t.title), format!("{}/{}", t.first_scheduled.d, t.first_scheduled.m), None, None));

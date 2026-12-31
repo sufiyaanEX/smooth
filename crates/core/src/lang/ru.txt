@@ -944,3 +944,5 @@ Sunday hours = Sunday hours
 Task title = Task title
 Weekday hours = Weekday hours
 Your daily study plan begins on 1 January = Your daily study plan begins on 1 January
+No study tasks on this day = No study tasks on this day
+Pick another day or add a study task = Pick another day or add a study task

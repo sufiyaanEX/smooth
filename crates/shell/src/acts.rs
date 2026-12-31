@@ -399,7 +399,7 @@ impl App {
                 self.st.study_edit = None;
                 if self.st.study_add {
                     self.st.study_minutes = 45;
-                    self.st.study_date = self.st.today();
+                    self.st.study_date = self.st.day;
                     self.st.drafts.insert(Field::StudyTitle, TextBox::default());
                     self.set_field(Some(Field::StudyTitle));
                 } else {

@@ -440,6 +440,11 @@ impl App {
                 self.dirty |= topic::LISTS;
             }
             Act::StudySaveTask => self.save_study_task(),
+            Act::StudyPullNext => {
+                if self.st.study.pull_next_day(self.st.day) {
+                    self.study_changed();
+                }
+            }
             Act::StudyMove(id, day) => {
                 if self.st.study.move_task(id, day) {
                     self.study_changed();

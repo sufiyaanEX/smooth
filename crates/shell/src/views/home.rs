@@ -208,6 +208,11 @@ pub fn draw(ui: &mut Ui) {
                 let mut bar = list.cut_bottom(32.0);
                 let add_w = ui.p.measure(tr("Add study task"), 13.0, 600) + 52.0;
                 ui.button(bar.cut_left(add_w), Some(g::ADD), tr("Add study task"), Kind::Quiet, Act::StudyToggleAdd);
+                if st.study.has_future_plan_tasks(st.day) {
+                    bar.cut_left(6.0);
+                    let pull_w = ui.p.measure(tr("Pull next day"), 12.5, 600) + 32.0;
+                    ui.button(bar.cut_left(pull_w), None, tr("Pull next day"), Kind::Quiet, Act::StudyPullNext);
+                }
                 if let Some((r, _)) = st.study.settings.exam_on(st.today()) {
                     ui.right(&format!("{} · {}", tr("Exam mode"), r.label), bar, 11.5, 600, c.accent);
                 }
@@ -693,8 +698,10 @@ pub fn body(ui: &mut Ui) {
                 ui.icon_button(r.cut_right(28.0).center(24.0, 24.0), g::EDIT, tr("Edit"), Act::StudyEdit(Some(t.id)));
                 ui.text(&t.title, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, if t.done { c.faint } else { c.text });
                 let mut sub = format!("{}m · {}", t.minutes, t.category.label());
-                if t.moved() {
+                if t.scheduled > t.first_scheduled {
                     sub += " · moved";
+                } else if t.scheduled < t.first_scheduled {
+                    sub += " · early";
                 }
                 if t.at_risk {
                     sub += " · at risk";

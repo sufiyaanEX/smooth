@@ -202,9 +202,17 @@ impl StudySettings {
             return 60;
         }
         if d <= Date::new(2027, 1, 10) {
-            120
+            if wd == 6 {
+                180
+            } else {
+                120
+            }
         } else if d <= Date::new(2027, 1, 17) {
-            150
+            if wd == 6 {
+                180
+            } else {
+                150
+            }
         } else if d <= Date::new(2027, 1, 31) {
             if wd == 6 {
                 180
@@ -250,6 +258,7 @@ pub struct LightSession {
 #[serde(default)]
 pub struct StudyState {
     pub initialized: bool,
+    pub plan_version: u32,
     pub next_id: u64,
     pub settings: StudySettings,
     pub tasks: Vec<Task>,
@@ -261,9 +270,11 @@ pub struct StudyState {
 
 impl Default for StudyState {
     fn default() -> Self {
-        Self { initialized: false, next_id: 1, settings: StudySettings::default(), tasks: vec![], light: None, light_days_done: vec![], total_plan_minutes: 0, last_replanned: None }
+        Self { initialized: false, plan_version: 0, next_id: 1, settings: StudySettings::default(), tasks: vec![], light: None, light_days_done: vec![], total_plan_minutes: 0, last_replanned: None }
     }
 }
+
+pub const CURRENT_PLAN_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -522,6 +533,77 @@ const WEEKS: &[(Date, &[ProblemSpec], Option<&str>)] = &[
     ),
 ];
 
+type JanTask = (&'static str, u16, TaskKind);
+
+/// Exact 1-17 January 2027 daily plan from PLAN.md (Saturdays included).
+const JAN_1_TO_17: &[(u8, &[JanTask])] = &[
+    (
+        1,
+        &[
+            ("Set up Python, run a file, print", 30, TaskKind::PythonLesson),
+            ("Variables and data types", 40, TaskKind::PythonLesson),
+            ("Input and type conversion, 5 small programs", 50, TaskKind::WritingCode),
+        ],
+    ),
+    (2, &[("Arithmetic and comparison operators", 30, TaskKind::PythonLesson), ("Write a calculator and a unit converter", 30, TaskKind::WritingCode)]),
+    (
+        3,
+        &[
+            ("if, elif, else", 45, TaskKind::PythonLesson),
+            ("Logical operators and nested conditions", 45, TaskKind::PythonLesson),
+            ("Even or odd, largest of three, grade, leap year", 90, TaskKind::WritingCode),
+        ],
+    ),
+    (
+        4,
+        &[
+            ("for loops and range", 35, TaskKind::PythonLesson),
+            ("Keeping a running sum and count", 35, TaskKind::PythonLesson),
+            ("Multiplication table, factorial, sum of even numbers", 50, TaskKind::WritingCode),
+        ],
+    ),
+    (5, &[("while loops", 35, TaskKind::PythonLesson), ("break and continue", 25, TaskKind::PythonLesson), ("Reverse a number, palindrome number, guessing game", 60, TaskKind::WritingCode)]),
+    (6, &[("Nested loops", 35, TaskKind::PythonLesson), ("Star and number patterns", 35, TaskKind::WritingCode), ("Check for a prime, list primes up to N", 50, TaskKind::WritingCode)]),
+    (
+        7,
+        &[("Lists: index, value and slicing", 40, TaskKind::PythonLesson), ("List methods", 30, TaskKind::PythonLesson), ("Largest and second largest without max or sort", 50, TaskKind::WritingCode)],
+    ),
+    (8, &[("Loop by value, by index and with enumerate", 40, TaskKind::PythonLesson), ("Linear search", 30, TaskKind::PythonLesson), ("Reverse a list, remove duplicates", 50, TaskKind::WritingCode)]),
+    (9, &[("Rewrite 2 programs from this week without looking", 30, TaskKind::WritingCode), ("Note what you got stuck on", 30, TaskKind::Revision)]),
+    (
+        10,
+        &[("Functions and parameters", 45, TaskKind::PythonLesson), ("return compared with print", 45, TaskKind::PythonLesson), ("Turn 5 earlier programs into functions", 90, TaskKind::WritingCode)],
+    ),
+    (
+        11,
+        &[
+            ("String indexing and slicing", 45, TaskKind::PythonLesson),
+            ("split, join, lower and other methods", 45, TaskKind::PythonLesson),
+            ("Count vowels, check a palindrome word", 60, TaskKind::WritingCode),
+        ],
+    ),
+    (12, &[("Dictionaries", 45, TaskKind::PythonLesson), ("Looping over a dictionary, get", 45, TaskKind::PythonLesson), ("Count word frequency", 60, TaskKind::WritingCode)]),
+    (13, &[("Tuples", 30, TaskKind::PythonLesson), ("Sets", 45, TaskKind::PythonLesson), ("Common elements, unique items", 75, TaskKind::WritingCode)]),
+    (14, &[("sort, sorted and key", 45, TaskKind::PythonLesson), ("List comprehensions", 45, TaskKind::PythonLesson), ("Sort names by length, students by marks", 60, TaskKind::WritingCode)]),
+    (
+        15,
+        &[
+            ("Errors, tracebacks, try and except", 45, TaskKind::PythonLesson),
+            ("Debugging with the VS Code debugger", 45, TaskKind::PythonLesson),
+            ("Fix broken versions of your own programs", 60, TaskKind::WritingCode),
+        ],
+    ),
+    (16, &[("Dry-run 2 programs on paper", 30, TaskKind::Revision), ("Revise your weakest topic", 30, TaskKind::Revision)]),
+    (
+        17,
+        &[
+            ("Time complexity basics", 45, TaskKind::PythonLesson),
+            ("Unaided test: second largest, word frequency, pair with a target sum", 90, TaskKind::WritingCode),
+            ("Review mistakes, set up LeetCode", 45, TaskKind::Revision),
+        ],
+    ),
+];
+
 fn problem_url(slug: &str) -> String {
     format!("https://leetcode.com/problems/{slug}/")
 }
@@ -551,8 +633,53 @@ impl StudyState {
         if !s.initialized {
             s.generate();
             let _ = Self::save(dir, &s);
+        } else if s.plan_version < CURRENT_PLAN_VERSION {
+            s.upgrade_jan_plan();
+            let _ = Self::save(dir, &s);
         }
         s
+    }
+
+    /// Upgrades saved plans created before the detailed 1-17 Jan table while preserving progress & custom tasks.
+    pub fn upgrade_jan_plan(&mut self) {
+        let jan17 = Date::new(2027, 1, 17);
+        let mut done_counts = [0usize; 18];
+        let mut total_counts = [0usize; 18];
+        for t in &self.tasks {
+            if t.kind != TaskKind::Custom && t.first_scheduled >= PLAN_START && t.first_scheduled <= jan17 {
+                let d = t.first_scheduled.d as usize;
+                total_counts[d] += 1;
+                if t.done {
+                    done_counts[d] += 1;
+                }
+            }
+        }
+        self.tasks.retain(|t| t.kind == TaskKind::Custom || t.first_scheduled > jan17 || t.first_scheduled < PLAN_START);
+        for &(day_num, items) in JAN_1_TO_17 {
+            let d = Date::new(2027, 1, day_num);
+            let all_done = total_counts[day_num as usize] > 0 && done_counts[day_num as usize] == total_counts[day_num as usize];
+            for (idx, &(title, mins, kind)) in items.iter().enumerate() {
+                let id = self.alloc_id();
+                let done = all_done || idx < done_counts[day_num as usize];
+                self.tasks.push(Task {
+                    id,
+                    title: title.into(),
+                    minutes: mins,
+                    original_minutes: mins,
+                    category: Category::PythonAndProblems,
+                    kind,
+                    first_scheduled: d,
+                    scheduled: d,
+                    done,
+                    dropped: false,
+                    at_risk: false,
+                    url: None,
+                });
+            }
+        }
+        self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
+        self.total_plan_minutes = self.tasks.iter().filter(|t| t.kind.is_plan() && t.first_scheduled <= PLAN_END).map(|t| t.original_minutes as u32).sum();
+        self.plan_version = CURRENT_PLAN_VERSION;
     }
 
     pub fn save(dir: &Path, state: &Self) -> std::io::Result<()> {
@@ -617,29 +744,29 @@ impl StudyState {
             d = d.add(1);
         }
 
-        // 2. Python fundamentals (1-17 Jan, daily except Saturday) + Jan 1-17 one-offs.
-        let mut d = PLAN_START;
-        let jan17 = Date::new(2027, 1, 17);
-        while d <= jan17 {
-            if d.weekday() != 5 {
-                let topic = if d <= Date::new(2027, 1, 3) {
-                    "Variables, input, conditions"
-                } else if d <= Date::new(2027, 1, 10) {
-                    "Loops, lists"
-                } else {
-                    "Strings, dictionaries, sets, functions"
-                };
-                self.push_plan(format!("Python lesson: {topic}"), 45, Category::PythonAndProblems, TaskKind::PythonLesson, d, None);
-                self.push_plan(format!("Writing code: {topic}"), 60, Category::PythonAndProblems, TaskKind::WritingCode, d, None);
-                self.push_plan(format!("Revision: {topic}"), 15, Category::PythonAndProblems, TaskKind::Revision, d, None);
+        // 2. Python fundamentals (1-17 Jan, exact table from PLAN.md, Saturdays included).
+        for &(day_num, items) in JAN_1_TO_17 {
+            let d = Date::new(2027, 1, day_num);
+            for &(title, mins, kind) in items {
+                let id = self.alloc_id();
+                self.tasks.push(Task {
+                    id,
+                    title: title.into(),
+                    minutes: mins,
+                    original_minutes: mins,
+                    category: Category::PythonAndProblems,
+                    kind,
+                    first_scheduled: d,
+                    scheduled: d,
+                    done: false,
+                    dropped: false,
+                    at_risk: false,
+                    url: None,
+                });
             }
-            d = d.add(1);
-        }
-        for (sun, title) in [(Date::new(2027, 1, 3), "Set up Python"), (Date::new(2027, 1, 10), "Small exercises"), (Date::new(2027, 1, 17), "Small exercises")] {
-            self.push_plan(title.into(), 60, Category::PythonAndProblems, TaskKind::OneOff, sun, None);
         }
 
-        // 3. Weekly problems (18 Jan - 25 Jul, Mon-Fri) + "Also" Sunday one-offs.
+        // 3. Weekly problems (18 Jan - 25 Jul, Mon-Fri) + "Also" Sunday one-offs (from 18 Jan).
         let mut seen_problems: Vec<&'static ProblemSpec> = vec![];
         for (week_start, problems, also) in WEEKS {
             let mut offset = 0i64;
@@ -732,6 +859,7 @@ impl StudyState {
         self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
         self.total_plan_minutes = self.tasks.iter().filter(|t| t.kind.is_plan() && t.first_scheduled <= PLAN_END).map(|t| t.original_minutes as u32).sum();
         self.initialized = true;
+        self.plan_version = CURRENT_PLAN_VERSION;
     }
 
     /// Runs on startup and whenever the date changes: collects missed tasks, drops stale sets/mocks (>7d),
@@ -854,6 +982,35 @@ impl StudyState {
             return true;
         }
         false
+    }
+
+    /// Pulls the next non-exam study day's unfinished plan tasks onto `target_day` and shifts all
+    /// subsequent non-exam study days one study day earlier so there are no gaps.
+    pub fn pull_next_day(&mut self, target_day: Date) -> bool {
+        let mut dates: Vec<Date> = self
+            .tasks
+            .iter()
+            .filter(|t| !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve && t.kind != TaskKind::Custom && t.scheduled > target_day && self.settings.exam_on(t.scheduled).is_none())
+            .map(|t| t.scheduled)
+            .collect();
+        dates.sort();
+        dates.dedup();
+        if dates.is_empty() {
+            return false;
+        }
+        for t in &mut self.tasks {
+            if !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve && t.kind != TaskKind::Custom {
+                if let Ok(pos) = dates.binary_search(&t.scheduled) {
+                    t.scheduled = if pos == 0 { target_day } else { dates[pos - 1] };
+                }
+            }
+        }
+        self.tasks.sort_by_key(|t| (t.scheduled, t.category.priority(), t.id));
+        true
+    }
+
+    pub fn has_future_plan_tasks(&self, after: Date) -> bool {
+        self.tasks.iter().any(|t| !t.done && !t.dropped && t.kind != TaskKind::ExamReSolve && t.kind != TaskKind::Custom && t.scheduled > after && self.settings.exam_on(t.scheduled).is_none())
     }
 
     pub fn delete_custom_task(&mut self, id: u64) -> bool {
@@ -1011,8 +1168,38 @@ mod tests {
 
         let resolves: Vec<_> = s.tasks.iter().filter(|t| t.kind == TaskKind::ReSolve && t.scheduled >= Date::new(2027, 7, 26)).collect();
         assert_eq!(resolves.len(), 75, "all 75 re-solves spread over Jul 26 - Aug 31");
-        assert!(s.tasks_on(Date::new(2027, 1, 1)).iter().any(|t| t.kind == TaskKind::PythonLesson));
-        assert!(s.tasks_on(Date::new(2027, 1, 2)).iter().all(|t| t.kind != TaskKind::PythonLesson), "Saturday has no Python lesson");
+        let jan1 = s.tasks_on(Date::new(2027, 1, 1));
+        assert_eq!(jan1.len(), 3);
+        assert_eq!(jan1.iter().map(|t| t.minutes).sum::<u16>(), 120);
+        let jan2 = s.tasks_on(Date::new(2027, 1, 2));
+        assert_eq!(jan2.len(), 2, "Saturday 2 Jan has its 2 tasks from the table");
+        assert_eq!(jan2.iter().map(|t| t.minutes).sum::<u16>(), 60);
+        let jan17 = s.tasks_on(Date::new(2027, 1, 17));
+        assert_eq!(jan17.len(), 3);
+        assert_eq!(jan17[2].title, "Review mistakes, set up LeetCode");
+    }
+
+    #[test]
+    fn pull_next_day_shifts_future_tasks_earlier_without_moving_exams() {
+        let mut s = fresh();
+        let jan1 = Date::new(2027, 1, 1);
+        let jan2 = Date::new(2027, 1, 2);
+        let jan3 = Date::new(2027, 1, 3);
+        // Complete all Jan 1 tasks
+        for id in s.tasks_on(jan1).into_iter().map(|t| t.id).collect::<Vec<_>>() {
+            s.toggle_task(id);
+        }
+        let jan2_titles: Vec<String> = s.tasks_on(jan2).into_iter().map(|t| t.title.clone()).collect();
+        let jan3_titles: Vec<String> = s.tasks_on(jan3).into_iter().map(|t| t.title.clone()).collect();
+        assert!(s.pull_next_day(jan1));
+        // Jan 2's tasks are now on Jan 1, and Jan 3's tasks shifted to Jan 2.
+        let jan1_unfinished: Vec<String> = s.tasks_on(jan1).into_iter().filter(|t| !t.done).map(|t| t.title.clone()).collect();
+        assert_eq!(jan1_unfinished, jan2_titles);
+        assert_eq!(s.tasks_on(jan2).into_iter().map(|t| t.title.clone()).collect::<Vec<_>>(), jan3_titles);
+        // Exam re-solve tasks never move.
+        let mst_day = Date::new(2027, 3, 2);
+        assert_eq!(s.tasks_on(mst_day).len(), 1);
+        assert_eq!(s.tasks_on(mst_day)[0].kind, TaskKind::ExamReSolve);
     }
 
     #[test]

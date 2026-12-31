@@ -335,12 +335,16 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let Some(t) = st.study.tasks.iter().find(|t| t.id == *id) else { return vec![] };
             let today = st.today();
             let days_to_sun = ((6 - today.weekday() as i64).rem_euclid(7)).max(1);
-            let mut v = vec![
+            let mut v = vec![];
+            if t.scheduled > today {
+                v.push(i(g::LEFT, tr("Move to today"), Act::StudyMove(*id, today)));
+            }
+            v.extend([
                 i(g::RIGHT, tr("Move to tomorrow"), Act::StudyMove(*id, today.add(1))),
                 i(g::RIGHT, tr("Move +2 days"), Act::StudyMove(*id, today.add(2))),
                 i(g::RIGHT, tr("Move +3 days"), Act::StudyMove(*id, today.add(3))),
                 i(g::CALENDAR, tr("Move to next Sunday"), Act::StudyMove(*id, today.add(days_to_sun))),
-            ];
+            ]);
             if st.day != today {
                 v.push(i(g::CALENDAR, tr("Move to selected day"), Act::StudyMove(*id, st.day)));
             }
